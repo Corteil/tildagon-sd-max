@@ -172,7 +172,7 @@ Read 32768 not much faster than 4096 would point at the one-sector-at-a-time fal
 
 ### Run 1: dumont, dev badge 7c4fad, port 1, 2026-12-21
 
-Board: dumont   Card: Kingston 4 GB microSDHC Class 4 (SDC4/4GB, clean)   Badge serial: 7c4fad   Port: 1
+Board: dumont   Card: Kingston 4 GB microSDHC Class 4 (SDC4/4GB; held 554 MB of Brian's files, untouched by the test)   Badge serial: 7c4fad   Port: 1
 Firmware: the dev badge's custom build (MicroPython 1.28). Script at this repo's commit after
 6c0cb0c plus `release_driver()`; 1 MB file per row; every row read back and compared.
 
