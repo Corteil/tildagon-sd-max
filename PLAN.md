@@ -270,6 +270,14 @@ tildagon-hdmi-manager does) and checked `display.is_mirror_active(2)` after ever
   attached itself at boot, before the script ran); SPI modes again `ESP_ERR_INVALID_STATE`;
   SD 1-bit 20 MHz write 278-310 / read 1078-1164 KB/s, SD 1-bit 40 MHz write 340-367 /
   read 1459-1529 KB/s, all data OK, mirror ON after every row. Matches run 3.
+- **Picture check with the SD Mirror Test app (2026-12-21):** Brian saw "lost signal" on the
+  monitor during runs 3-4 (picture only sometimes) although `is_mirror_active` said ON. With
+  the app (`badge_app/sd_mirror_test`), the mirror as attached at boot (no re-attach), Brian
+  marked the picture OK with SD off, then ran SD 1-bit 40 MHz with a read loop for about 65 s
+  (the app's loop is paced by the screen, ~146 KB/s) and marked it OK afterwards; no "lost"
+  marks. The write loop wasn't run with SD on. Likely cause of the earlier loss (not proven):
+  `sd_speed.py`'s `attach_mirror()` detached and re-attached the mirror without resetting the
+  RP2350 first, which the HDMI Manager README says breaks it; run 4 kept that state.
 - What the HDMI picture did during the run (e.g. stutter) was not watched: only the mirror's
   active flag was checked.
 

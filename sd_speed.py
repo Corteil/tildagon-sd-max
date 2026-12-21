@@ -197,6 +197,8 @@ def attach_mirror():
         if display.is_mirror_active(mirror_port):
             print("  HDMI mirror already on, port", mirror_port)
             return
+        # Note: re-attaching without resetting the RP2350 first can leave the
+        # HDMI picture lost (HDMI Manager README); prefer a mirror attached at boot.
         display.detach_mirror(0)
         display.attach_mirror(port=mirror_port, baudrate=HDMI_DRIVER["baudrate"],
                               driver=HDMI_DRIVER)
