@@ -19,6 +19,8 @@ PORT_POWER = True    # boards with no card power switch ("nixon"): power-cycle t
 SIZE = 1024 * 1024           # bytes per test file
 CHUNKS = (512, 4096, 32768)  # write / read sizes to compare
 MNT = "/sdtest"
+MIRROR = False               # True: attach the HDMI mirror (rp2350-hdmi-hexpansion, any
+                             # port) first and check it stays on through each mode
 ONLY = None                  # e.g. (0,) to run just the first mode of the pass
 
 # Both boards put the card's SPI lines on the same HS pins:
@@ -165,6 +167,44 @@ def release_driver():
                 print("  could not release %s: %r" % (type(a).__name__, e))
 
 
+HDMI_VID, HDMI_PID = 0x1969, 0x4544
+HDMI_DRIVER = {"header": b"TDHD", "baudrate": 10_000_000}   # as tildagon-hdmi-manager
+mirror_port = None
+
+
+def mirror_state():
+    if mirror_port is None:
+        return ""
+    import display
+    try:
+        return "  mirror %s" % ("ON" if display.is_mirror_active(mirror_port) else "OFF")
+    except Exception as e:
+        return "  mirror ? %r" % e
+
+
+def attach_mirror():
+    # The mirror takes SPI2, the host SDCard(slot=3) uses: run after release_driver().
+    global mirror_port
+    import display
+    try:
+        from system.hexpansion.util import get_app_by_vid_pid
+        a = get_app_by_vid_pid(HDMI_VID, HDMI_PID)
+        mirror_port = a.config.port
+    except Exception as e:
+        print("  HDMI hexpansion not found: %r" % e)
+        return
+    try:
+        if display.is_mirror_active(mirror_port):
+            print("  HDMI mirror already on, port", mirror_port)
+            return
+        display.detach_mirror(0)
+        display.attach_mirror(port=mirror_port, baudrate=HDMI_DRIVER["baudrate"],
+                              driver=HDMI_DRIVER)
+        print("  HDMI mirror attached, port", mirror_port)
+    except Exception as e:
+        print("  HDMI mirror attach failed, port %s: %r" % (mirror_port, e))
+
+
 def heap_info():
     try:
         import esp32
@@ -195,7 +235,7 @@ def test(name, make, freq):
         print("%-28s card %d MB, %d MB free, cluster %d B"
               % (name, st[0] * st[2] // 1000000, st[0] * st[3] // 1000000, st[0]))
     except Exception as e:
-        print("%-28s could not start: %r" % (name, e))
+        print("%-28s could not start: %r%s" % (name, e, mirror_state()))
         if sd:
             sd.deinit()
         power_cycle()
@@ -224,9 +264,10 @@ def test(name, make, freq):
                         break
                     if buf != want:
                         bad += 1
-            print("%-28s chunk %6d  write %5d KB/s  read %5d KB/s  %s  buf %s"
+            print("%-28s chunk %6d  write %5d KB/s  read %5d KB/s  %s  buf %s%s"
                   % (name, c, kbs(SIZE, w), kbs(SIZE, r),
-                     "data OK" if not bad else "BAD CHUNKS %d" % bad, where(buf)))
+                     "data OK" if not bad else "BAD CHUNKS %d" % bad, where(buf),
+                     mirror_state()))
             os.remove(path)
     except Exception as e:
         print("%-28s failed: %r" % (name, e))
@@ -244,6 +285,8 @@ print("SD speed test: board", BOARD, "port", PORT_NO, "pass", PASS, "file", SIZE
 show_detect()
 heap_info()
 release_driver()
+if MIRROR:
+    attach_mirror()
 power(True)
 time.sleep_ms(100)
 for i, m in enumerate(MODES):

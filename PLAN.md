@@ -244,10 +244,35 @@ What it shows (both cards together):
   numbers closely.
 - Chunk size still makes little difference above 4 KB (buffers in PSRAM: one sector at a time).
 
+### Run 3: SD card + HDMI mirror together, dev badge 7c4fad, 2026-12-21
+
+Same SanDisk Ultra 16 GB in Nathan's board, port 1; HDMI mirror hexpansion
+(rp2350-hdmi-hexpansion) in port 2. `MIRROR = True`: after releasing the SD driver, the script
+attached the mirror (`display.attach_mirror(port=2, baudrate=10 MHz, driver=TDHD)`, as
+tildagon-hdmi-manager does) and checked `display.is_mirror_active(2)` after every row.
+
+| Mode | Chunk | Write KB/s | Read KB/s | Data | Mirror |
+|---|---|---|---|---|---|
+| SPI 20 MHz | - | - | - | could not start: `ESP_ERR_INVALID_STATE` | ON |
+| SPI 40 MHz | - | - | - | could not start: `ESP_ERR_INVALID_STATE` | ON |
+| SD 1-bit 20 MHz | 512 | 198 | 1123 | OK | ON |
+| SD 1-bit 20 MHz | 4096 | 332 | 1161 | OK | ON |
+| SD 1-bit 20 MHz | 32768 | 308 | 1156 | OK | ON |
+| SD 1-bit 40 MHz | 512 | 389 | 1460 | OK | ON |
+| SD 1-bit 40 MHz | 4096 | 353 | 1530 | OK | ON |
+| SD 1-bit 40 MHz | 32768 | 391 | 1527 | OK | ON |
+
+- **SD mode and the HDMI mirror work together**, and SD mode loses no speed with the mirror
+  running (reads the same as run 2, writes a little higher, within run-to-run spread).
+- **SPI mode can't share with the mirror**, as Step 1 predicted: both want SPI2, so whichever
+  starts second gets `ESP_ERR_INVALID_STATE`. That is the clash seen on 2026-11-30.
+- What the HDMI picture did during the run (e.g. stutter) was not watched: only the mirror's
+  active flag was checked.
+
 Next ideas:
 - Suggest SD 1-bit 40 MHz to Nathan (a one-line change to `app/app.py`), after a second card
-  and more runs agree. It also frees SPI2, so the HDMI mirror and the SD card could work
-  together: worth trying.
+  and more runs agree. It also frees SPI2, so the HDMI mirror and the SD card work
+  together (run 3).
 - To get past the per-sector limit, buffers must be in internal RAM. MicroPython has no way to
   ask for that, so it needs a firmware change: e.g. `machine_sdcard.c` copying through a
   multi-sector internal DMA buffer (say 4-16 KB) instead of the IDF's one-sector fallback.
