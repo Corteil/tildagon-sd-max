@@ -169,3 +169,50 @@ Board: ________ (dumont / nixon)   Card: ________ (make, size, class)   Badge se
 | SD 1-bit 40 MHz | 32768 | | | |
 
 Read 32768 not much faster than 4096 would point at the one-sector-at-a-time fallback.
+
+### Run 1: dumont, dev badge 7c4fad, port 1, 2026-12-21
+
+Board: dumont   Card: Brian's clean card (make / size not noted)   Badge serial: 7c4fad   Port: 1
+Firmware: the dev badge's custom build (MicroPython 1.28). Script at this repo's commit after
+6c0cb0c plus `release_driver()`; 1 MB file per row; every row read back and compared.
+
+| Mode | Chunk | Write KB/s | Read KB/s | Data |
+|---|---|---|---|---|
+| SPI 20 MHz | 512 | 122 | 399 | OK |
+| SPI 20 MHz | 4096 | 151 | 449 | OK |
+| SPI 20 MHz | 32768 | 143 | 450 | OK |
+| SPI 40 MHz | - | - | - | could not start: `OSError(16)` |
+| SD 1-bit 20 MHz | 512 | 134 | 472 | OK |
+| SD 1-bit 20 MHz | 4096 | 171 | 544 | OK |
+| SD 1-bit 20 MHz | 32768 | 161 | 544 | OK |
+| SD 1-bit 40 MHz | 512 | 138 | 524 | OK |
+| SD 1-bit 40 MHz | 4096 | 177 | 612 | OK |
+| SD 1-bit 40 MHz | 32768 | 166 | 617 | OK |
+
+An earlier partial run (same card, stopped by Brian) gave SPI 20 MHz 149 / 151 / 151 write,
+443 / 448 / 449 read, and the same SPI 40 MHz failure.
+
+What it shows:
+- **SD 1-bit mode works on Nathan's board** (no external pull-ups on CMD / DAT0; the internal
+  ones were enough at 40 MHz), with no data errors. Best: SD 1-bit 40 MHz, 4 KB chunks:
+  **read 612 vs 449 KB/s (+36%), write 177 vs 151 KB/s (+17%)** against the driver's default.
+- **SPI 40 MHz doesn't start on this board and card.** `OSError(16)` is EBUSY, which oofatfs
+  maps from `FR_NOT_READY`: the card didn't initialise (the SPI host itself was free). Not
+  looked into further (signal quality at 40 MHz with no pull-ups is a guess).
+- **Chunks above 4 KB don't help**, in either mode: 32 KB is the same as 4 KB. All buffers
+  were in PSRAM (`0x3c27...`; the badge has ~1.9 MB PSRAM in the IDF heap), so in SD mode every
+  sector goes through the IDF's 512-byte bounce buffer one at a time (Step 1 results). That
+  per-sector command is the likely limit, much more than the 40 MHz bus (~5 MB/s raw in
+  1-bit mode).
+- **The hexpansion's own driver holds SPI2 from boot** (it makes its `SDCard` in `__init__`;
+  this version also had the card mounted at `/sdcard`). With it holding the bus, the script's
+  modes fail with `ESP_ERR_INVALID_STATE` (SPI) or `OSError(16)` (SD). `sd_speed.py` now calls
+  the app's own `deinit()` first (what its "Remove" does); restart the badge afterwards.
+
+Next ideas:
+- Suggest SD 1-bit 40 MHz to Nathan (a one-line change to `app/app.py`), after a second card
+  and more runs agree. It also frees SPI2, so the HDMI mirror and the SD card could work
+  together: worth trying.
+- To get past the per-sector limit, buffers must be in internal RAM. MicroPython has no way to
+  ask for that, so it needs a firmware change: e.g. `machine_sdcard.c` copying through a
+  multi-sector internal DMA buffer (say 4-16 KB) instead of the IDF's one-sector fallback.

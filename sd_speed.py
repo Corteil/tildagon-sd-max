@@ -144,6 +144,27 @@ def where(buf):
     return "0x%08x" % a
 
 
+def release_driver():
+    # Nathan Dumont's EEPROM app makes its SDCard when the badge starts (SPI2 from then
+    # on, mounted at /sdcard on some versions). Do what its "Remove" does: call the
+    # app's own deinit(). Restart the badge afterwards to get the driver back.
+    try:
+        from system.scheduler import scheduler
+    except Exception as e:
+        print("  can't see running apps: %r" % e)
+        return
+    for a in list(scheduler.apps):
+        sd = getattr(a, "sd", None)
+        c = getattr(a, "config", None)
+        if isinstance(sd, SDCard) and getattr(c, "port", None) == PORT_NO:
+            try:
+                a.deinit()
+                print("  released the hexpansion's own driver (%s); restart the badge "
+                      "afterwards to get it back" % type(a).__name__)
+            except Exception as e:
+                print("  could not release %s: %r" % (type(a).__name__, e))
+
+
 def heap_info():
     try:
         import esp32
@@ -219,6 +240,7 @@ def test(name, make, freq):
 print("SD speed test: board", BOARD, "port", PORT_NO, "pass", PASS, "file", SIZE, "bytes")
 show_detect()
 heap_info()
+release_driver()
 power(True)
 time.sleep_ms(100)
 for i, m in enumerate(MODES):
