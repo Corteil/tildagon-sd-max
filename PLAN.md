@@ -15,7 +15,7 @@ SD mode free the SPI host it now holds? And the same for Dan Nixon's dual uSD he
 ## What the driver does now (read from its source, 2026-12-21)
 
 `SDCard(slot=3, sck=config.pin[2], cs=config.pin[0], mosi=config.pin[1], miso=config.pin[3])`:
-SPI mode on the SPI3 host, no `freq`, so MicroPython's default 20 MHz. Mounted at `/sdcard`,
+SPI mode on the SPI2 host (`slot=3` is SPI2 in MicroPython 1.28: see Step 1 results), no `freq`, so MicroPython's default 20 MHz. Mounted at `/sdcard`,
 apps from `/sdcard/sdcard_apps`. `config.ls_pin[0]` drives the card's load switch (power).
 
 Board wiring (from `sdhexpansion.kicad_pcb`):
@@ -76,10 +76,42 @@ its EEPROM that we know of; its demo is Rust (`demo-firmware/`), SPI3 at both ca
 
 1. `freq=40_000_000` in SPI mode (one word in the driver).
 2. 1-bit SD mode on the SDMMC host (`slot=1, width=1, sck=, cmd=, data=(d0,)`): hardware CRC,
-   DMA, no SPI polling; also frees SPI3 (the screen has SPI2), so another SPI hexpansion could
+   DMA, no SPI polling; also frees SPI2 (the screen has SPI3), so another SPI hexpansion or the HDMI mirror could
    use hardware SPI.
 3. Big, 512-aligned `readinto()` / `write()` chunks (4-32 KB) from a buffer made once; a card
    formatted on a PC with 32 KB clusters rather than the driver's Format.
+
+## Step 1 results (read from source, 2026-12-21)
+
+Firmware tree: badge-2024-software at 8f3f3ae, MicroPython 1.28.0 (e0e9fbb17), ESP-IDF v5.5.1
+(the `ghcr.io/emfcamp/esp_idf:v5.5.1` image). Nothing here was run on a badge.
+
+- **`slot=3` is SPI2, not SPI3.** `machine_sdcard.c`: slots 0-1 are the SDMMC host, 2-3 SPI;
+  `spi_dev_defaults[0]` (slot 2) is `SPI3_HOST`, `[1]` (slot 3) is `SDSPI_DEVICE_CONFIG_DEFAULT()`,
+  whose host is `SDSPI_DEFAULT_HOST` = `SPI2_HOST` on the S3 (`driver/sdspi_host.h`).
+- **The screen is on SPI3** (`components/flow3r_bsp/flow3r_bsp_display.c`: `.host = 2`, and
+  `spi_host_device_t` counts from SPI1 = 0). **The HDMI mirror is on SPI2**
+  (`flow3r_bsp_display_mirror.c`, `MIRROR_SPI_HOST`), the same host as the SD driver: that is
+  why the mirror stops the SD card mounting (`ESP_ERR_INVALID_STATE`, seen 2026-11-30). So SD
+  mode would free SPI2 for the mirror, and SD + mirror could work together.
+- **SD mode arguments are right** as `sd_speed.py` has them: `SDCard(slot=1, width=1, sck=,
+  cmd=, data=(d0,), freq=)` (`cmd` / `data` exist when `SOC_SDMMC_USE_GPIO_MATRIX`, which the
+  S3 has; `sck` is reused as CLK; `data` length must equal `width`). MicroPython leaves
+  `SDMMC_SLOT_FLAG_INTERNAL_PULLUP` commented out, but the IDF calls `gpio_reset_pin()` on every
+  pin it routes through the GPIO matrix, and that turns the internal pull-up on (left on). So
+  Nathan's board's bare CMD and DAT0 still get the weak internal pull-ups.
+- **Default `freq`** is 20 MHz for both SPI and SD. At `freq >= 40 MHz` the IDF switches the
+  card to High Speed itself.
+- **Nothing in the badge firmware uses the SDMMC host** (no `sdmmc` / `SDMMC_HOST` in
+  `components/`, `drivers/`, `modules/`, `tildagon/`): SD mode takes nothing from anything else.
+- **PSRAM:** the badge's build includes `sdkconfig.spiram_sx` (`CONFIG_SPIRAM=y`, quad, 80 MHz,
+  `SPIRAM_USE_MALLOC`, `IGNORE_NOTFOUND`) and MicroPython's heap comes from `malloc` (split heap,
+  grows from the largest free IDF block), so if the module has PSRAM, Python buffers are likely
+  in it. In SD mode `sdmmc_read_sectors` / `sdmmc_write_sectors` then can't DMA straight into
+  the buffer (the S3 has no `SOC_SDMMC_PSRAM_DMA_CAPABLE`) and go **one sector at a time** through
+  a 512-byte bounce buffer: big chunks will help much less in SD mode. SPI mode only needs a
+  4-byte-aligned buffer (the SPI driver bounces itself). `sd_speed.py` now prints each buffer's
+  address (PSRAM or internal) and the IDF heap info, to check this on the badge.
 
 ## Steps
 
@@ -91,12 +123,13 @@ its EEPROM that we know of; its demo is Rust (`demo-firmware/`), SPI3 at both ca
      Fix `sd1bit()` in `sd_speed.py` to match.
    - Does anything in the badge firmware (`modules/`, `drivers/`, `sdkconfig*`) use the SDMMC
      host (`sdmmc`, `SDMMC_HOST`)? If not, SD mode costs nothing.
-   - Which host the display uses (to confirm SPI3 is the only free one).
+   - Which host the display uses (to confirm which host is free).
    - Whether a read into a PSRAM buffer falls back to one sector at a time (esp-idf
      `sdmmc_read_sectors` / DMA-capable checks; is the MicroPython heap in PSRAM on the badge?).
 2. **Ask Brian for OK**, then: SD hexpansion in a port with a FAT card in it; set `BOARD`,
    `PORT_NO` and `PASS` in the script; in the SD hexpansion's own app (Nathan's board) choose
-   **Remove** (it holds SPI3 while mounted). Nixon board: card in slot 1, slot 2 empty.
+   **Remove** (it holds SPI2 while mounted), and detach any HDMI mirror (Display Manager >
+   Detach All Mirrors, reboot: the mirror also uses SPI2). Nixon board: card in slot 1, slot 2 empty.
    Check which badge is on which port (`/dev/serial/by-id/`).
 3. Run (no copy needed, `run` sends the file):
    `mpremote connect /dev/ttyACM0 resume run sd_speed.py` (from this repo's folder)

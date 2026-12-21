@@ -1,7 +1,9 @@
 # SD Hexpansion speed test for the Tildagon (MicroPython 1.28). See PLAN.md.
 # Run:  mpremote connect PORT resume run sd_speed.py
 # First: set BOARD, PORT_NO and PASS below; card in; "Remove" in the hexpansion's
-# own app if it has one (it holds the SPI host while mounted).
+# own app if it has one (it holds the SPI host while mounted), and detach any HDMI
+# mirror (Display Manager): in MicroPython 1.28 SDCard(slot=3) is SPI2, the same
+# host as the mirror; the screen itself is on SPI3.
 import system.scheduler  # noqa: F401  (the firmware's eventbus needs it first)
 import gc, os, sys, time, vfs
 from machine import SDCard
@@ -96,13 +98,19 @@ def show_detect():
 
 
 def spi(freq):
+    # slot=3 is SPI2_HOST on the ESP32-S3 (machine_sdcard.c: slot 2 = SPI3, slot 3 =
+    # SDSPI_DEFAULT_HOST = SPI2). Slot 2 would clash with the screen (SPI3).
     return SDCard(slot=3, sck=sck, cs=cs, mosi=mosi, miso=miso, freq=freq)
 
 
 def sd1bit(freq):
     # Same wires in SD mode: MOSI is CMD, MISO is DAT0, CS is DAT3, left as an input
     # so the board's pull-up holds it high (low at start-up would mean SPI mode).
-    # Needs the ESP32-S3 SDMMC host with any-GPIO pins.
+    # Needs the ESP32-S3 SDMMC host with any-GPIO pins (SOC_SDMMC_USE_GPIO_MATRIX):
+    # slot 0 or 1, cmd= and data= as here (checked in 1.28's machine_sdcard.c). The
+    # IDF resets each pin it routes (gpio_reset_pin), which turns the internal
+    # pull-up on, so Nathan's board's CMD and DAT0 get ~45k pull-ups that way.
+    # 40 MHz switches the card to High Speed itself (max_freq_khz >= 40000).
     cs.init(cs.IN)
     return SDCard(slot=1, width=1, sck=sck, cmd=mosi, data=(miso,), freq=freq)
 
@@ -117,6 +125,32 @@ if PASS == "spi":
     MODES = MODES[:2]
 elif PASS == "sd":
     MODES = MODES[2:]
+
+
+def where(buf):
+    # ESP32-S3 address map: 0x3C000000-0x3DFFFFFF is PSRAM through the cache,
+    # 0x3FC88000-0x3FCFFFFF internal RAM. In SD mode the IDF can't DMA into PSRAM
+    # (no SOC_SDMMC_PSRAM_DMA_CAPABLE on the S3) and reads one sector at a time
+    # through a bounce buffer instead.
+    try:
+        import uctypes
+        a = uctypes.addressof(buf)
+    except Exception:
+        return "?"
+    if 0x3C000000 <= a < 0x3E000000:
+        return "PSRAM 0x%08x" % a
+    if 0x3FC88000 <= a < 0x3FD00000:
+        return "internal 0x%08x" % a
+    return "0x%08x" % a
+
+
+def heap_info():
+    try:
+        import esp32
+        for tag, name in ((esp32.HEAP_DATA, "data"), (esp32.HEAP_EXEC, "exec")):
+            print("  idf heap", name, esp32.idf_heap_info(tag))
+    except Exception as e:
+        print("  idf heap info unavailable: %r" % e)
 
 
 def kbs(n, us):
@@ -166,8 +200,9 @@ def test(name, make, freq):
                         break
                     if buf != want:
                         bad += 1
-            print("%-28s chunk %6d  write %5d KB/s  read %5d KB/s  %s"
-                  % (name, c, kbs(SIZE, w), kbs(SIZE, r), "data OK" if not bad else "BAD CHUNKS %d" % bad))
+            print("%-28s chunk %6d  write %5d KB/s  read %5d KB/s  %s  buf %s"
+                  % (name, c, kbs(SIZE, w), kbs(SIZE, r),
+                     "data OK" if not bad else "BAD CHUNKS %d" % bad, where(buf)))
             os.remove(path)
     except Exception as e:
         print("%-28s failed: %r" % (name, e))
@@ -183,6 +218,7 @@ def test(name, make, freq):
 
 print("SD speed test: board", BOARD, "port", PORT_NO, "pass", PASS, "file", SIZE, "bytes")
 show_detect()
+heap_info()
 power(True)
 time.sleep_ms(100)
 for i, m in enumerate(MODES):
