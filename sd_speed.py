@@ -191,6 +191,9 @@ def test(name, make, freq):
     try:
         sd = make(freq)
         vfs.mount(sd, MNT)
+        st = os.statvfs(MNT)
+        print("%-28s card %d MB, %d MB free, cluster %d B"
+              % (name, st[0] * st[2] // 1000000, st[0] * st[3] // 1000000, st[0]))
     except Exception as e:
         print("%-28s could not start: %r" % (name, e))
         if sd:

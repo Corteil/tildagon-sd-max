@@ -172,7 +172,7 @@ Read 32768 not much faster than 4096 would point at the one-sector-at-a-time fal
 
 ### Run 1: dumont, dev badge 7c4fad, port 1, 2026-12-21
 
-Board: dumont   Card: Brian's clean card (make / size not noted)   Badge serial: 7c4fad   Port: 1
+Board: dumont   Card: Kingston 4 GB microSDHC Class 4 (SDC4/4GB, clean)   Badge serial: 7c4fad   Port: 1
 Firmware: the dev badge's custom build (MicroPython 1.28). Script at this repo's commit after
 6c0cb0c plus `release_driver()`; 1 MB file per row; every row read back and compared.
 
@@ -208,6 +208,41 @@ What it shows:
   this version also had the card mounted at `/sdcard`). With it holding the bus, the script's
   modes fail with `ESP_ERR_INVALID_STATE` (SPI) or `OSError(16)` (SD). `sd_speed.py` now calls
   the app's own `deinit()` first (what its "Remove" does); restart the badge afterwards.
+
+### Run 2: dumont, dev badge 7c4fad, port 1, 2026-12-21, second card
+
+Board: dumont   Card: SanDisk Ultra 16 GB microSDHC Class 10 UHS-I (15911 MB, empty, 8 KB
+clusters)   Badge serial: 7c4fad   Port: 1. Same script (now also prints the card size).
+
+| Mode | Chunk | Write KB/s | Read KB/s | Data |
+|---|---|---|---|---|
+| SPI 20 MHz | 512 | 204 | 772 | OK |
+| SPI 20 MHz | 4096 | 248 | 792 | OK |
+| SPI 20 MHz | 32768 | 265 | 794 | OK |
+| SPI 40 MHz | 512 | 245 | 774 | OK |
+| SPI 40 MHz | 4096 | 290 | 792 | OK |
+| SPI 40 MHz | 32768 | 225 | 794 | OK |
+| SD 1-bit 20 MHz | 512 | 252 | 1122 | OK |
+| SD 1-bit 20 MHz | 4096 | 301 | 1160 | OK |
+| SD 1-bit 20 MHz | 32768 | 192 | 1166 | OK |
+| SD 1-bit 40 MHz | 512 | 354 | 1459 | OK |
+| SD 1-bit 40 MHz | 4096 | 319 | 1530 | OK |
+| SD 1-bit 40 MHz | 32768 | 351 | 1531 | OK |
+
+What it shows (both cards together):
+- **SD 1-bit 40 MHz is the best mode on both cards**, with no data errors: reads 1530 vs
+  792 KB/s on the SanDisk (**+93%**), 612 vs 449 on the Kingston (+36%); writes about 320-354
+  vs 250 KB/s (+30-40%) and 177 vs 151.
+- **The card matters as much as the mode**: the SanDisk is about 1.8x the Kingston in SPI mode
+  and 2.5x in SD mode, so the old Class 4 card was holding run 1 back.
+- **SPI 40 MHz starts on the SanDisk but reads no faster than 20 MHz** (792 vs 792): SPI mode is
+  limited by something other than the clock (per-sector overhead, or the clock not really
+  going above 20-25 MHz in SPI mode: not checked). On the Kingston it doesn't start at all. So
+  raising `freq` in SPI mode is not worth suggesting.
+- **Writes vary run to run** (e.g. 192-301 KB/s within SD 20 MHz) and don't follow chunk size:
+  the card's own write timing, not the bus. Several runs would be needed to rank write
+  numbers closely.
+- Chunk size still makes little difference above 4 KB (buffers in PSRAM: one sector at a time).
 
 Next ideas:
 - Suggest SD 1-bit 40 MHz to Nathan (a one-line change to `app/app.py`), after a second card
