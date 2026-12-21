@@ -10,8 +10,10 @@ from system.hexpansion.config import HexpansionConfig
 BOARD = "dumont"     # "dumont": Nathan Dumont's SD Hexpansion (hairymnstr/sdhexpansion)
                      # "nixon":  Dan Nixon's dual uSD hexpansion (DanNixon/microsd-hexpansion)
 PORT_NO = 2          # the hexpansion slot it is in
-PASS = "all"         # "all", "spi" or "sd". "nixon" must run "spi" and "sd" separately,
-                     # taking the card out (or powering the badge off) in between.
+PASS = "all"         # "all", "spi" or "sd"
+PORT_POWER = True    # boards with no card power switch ("nixon"): power-cycle the whole
+                     # hexpansion port with the badge's own switch. False: run PASS "spi"
+                     # and "sd" separately, reseating the card in between.
 SIZE = 1024 * 1024           # bytes per test file
 CHUNKS = (512, 4096, 32768)  # write / read sizes to compare
 MNT = "/sdtest"
@@ -23,13 +25,22 @@ ONLY = None                  # e.g. (0,) to run just the first mode of the pass
 # The LS pins differ, and must not be mixed up:
 #   dumont: ls_pin[0] (LS_A) switches the card's power (a TPS2041B load switch);
 #           ls_pin[2] (LS_C) card detect.
-#   nixon:  no power switch. ls_pin[0] (LS_A) card 1 detect, ls_pin[3] (LS_D) card 2
-#           detect, ls_pin[4] (LS_E) card 2 CS. 47k pull-ups on every SPI line and
-#           both CS. This script never drives its LS pins: card 2's CS stays high on
-#           its pull-up, so card 2 is never selected and only slot 1 is tested.
+#   nixon:  no card power switch. ls_pin[0] (LS_A) card 1 detect, ls_pin[3] (LS_D)
+#           card 2 detect, ls_pin[4] (LS_E) card 2 CS. 47k pull-ups on every SPI line
+#           and both CS. This script never drives its LS pins: card 2's CS stays high
+#           on its pull-up, so card 2 is never selected and only slot 1 is tested.
+#
+# The badge's own port power (badge-2024-hardware, tildagon-base/sfps.kicad_sch): each
+# port has an MT9700 load switch enabled, through a 74LVC1G04 inverter, by the port's
+# detect line, which a hexpansion pulls low. The firmware's power-off
+# (modules/firmware_apps/poweroff.py) drives those lines high from the GPIO expander to
+# cut every port: EPIN_ND_A..F in modules/tildagonos.py, ports 1..6. Driving one high
+# cuts that port; back to an input, the hexpansion pulls it low and power returns. The
+# hexpansion manager watches the same line, so it sees a removal and an insertion.
+PORT_ND = {1: (2, 12), 2: (2, 13), 3: (1, 8), 4: (1, 9), 5: (1, 10), 6: (1, 11)}
 BOARDS = {
-    "dumont": {"power": 0, "detect": (2,)},
-    "nixon": {"power": None, "detect": (0, 3)},
+    "dumont": {"power": "ls", "detect": (2,)},
+    "nixon": {"power": "port" if PORT_POWER else None, "detect": (0, 3)},
 }
 
 if BOARD not in BOARDS:
@@ -38,20 +49,31 @@ if PASS not in ("all", "spi", "sd"):
     raise SystemExit('PASS must be "all", "spi" or "sd"')
 B = BOARDS[BOARD]
 if B["power"] is None and PASS == "all":
-    # A card that has been in SPI mode stays there until its power goes, and this
-    # board can't switch it: SD mode would then fail and look like a wiring problem.
-    raise SystemExit('BOARD "%s" has no card power switch: run PASS = "spi", take the '
-                     'card out and back in (or power the badge off), then PASS = "sd".' % BOARD)
+    # A card that has been in SPI mode stays there until its power goes: SD mode
+    # would then fail and look like a wiring problem.
+    raise SystemExit('BOARD "%s" with PORT_POWER = False can\'t power-cycle the card: run '
+                     'PASS = "spi", take the card out and back in (or power the badge off), '
+                     'then PASS = "sd".' % BOARD)
 
 cfg = HexpansionConfig(PORT_NO)
 cs, mosi, sck, miso = cfg.pin[0], cfg.pin[1], cfg.pin[2], cfg.pin[3]
 
 
 def power(on):
-    if B["power"] is not None:
-        p = cfg.ls_pin[B["power"]]
+    if not on:
+        for p in cfg.pin:       # don't feed the unpowered card through its data lines
+            p.init(p.IN)
+    if B["power"] == "ls":      # the hexpansion's own card switch (Nathan's board)
+        p = cfg.ls_pin[0]
         p.init(p.OUT)
         p.value(1 if on else 0)
+    elif B["power"] == "port":  # the badge's switch for the whole port
+        from egpio import ePin
+        p = ePin(PORT_ND[PORT_NO])
+        if on:
+            p.init(ePin.IN)     # the hexpansion pulls detect low: power on
+        else:
+            p.init(ePin.OUT, value=1)
 
 
 def power_cycle():

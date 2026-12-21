@@ -50,9 +50,20 @@ its EEPROM that we know of; its demo is Rust (`demo-firmware/`), SPI3 at both ca
 
 - The same HS pins as Nathan's board, and pull-ups on CMD and DAT0, so 40 MHz and SD mode may
   be more reliable here.
-- **No power switch.** A card in SPI mode stays there until it is taken out or the badge is
-  powered off, so the SPI and SD passes are separate runs (`PASS = "spi"`, reseat the card,
-  `PASS = "sd"`); the script refuses `PASS = "all"` for this board.
+- **No card power switch on the board**, but the badge can cut each port's power (Brian
+  pointed this out). From `emfcamp/badge-2024-hardware` `tildagon-base/sfps.kicad_sch`: each port
+  has an MT9700 load switch enabled through a 74LVC1G04 inverter by the port's detect line,
+  which the hexpansion pulls low. The firmware's power-off
+  (`badge-2024-software/modules/firmware_apps/poweroff.py`) drives those lines high from the
+  GPIO expander: `EPIN_ND_A`..`F` in `modules/tildagonos.py` = ports 1-6, `(2, 12)`, `(2, 13)`,
+  `(1, 8)`..`(1, 11)`. `sd_speed.py` does the same for one port with `PORT_POWER = True` (the
+  default): `ePin(pin).init(ePin.OUT, value=1)` off, `init(ePin.IN)` on. To check on the badge:
+  - the card really loses power (SD mode after the SPI modes starts, rather than failing);
+  - the hexpansion manager watches the same line (IRQs for insertion / removal), so it will see
+    the port removed and inserted; after the run, check that hot-plugging is still noticed, and
+    if not, reset the badge (with Brian's OK);
+  - with `PORT_POWER = False` the SPI and SD passes are separate runs (`PASS = "spi"`, reseat the
+    card, `PASS = "sd"`), and `PASS = "all"` is refused.
 - **`ls_pin[0]` is card 1's detect line, not power.** The script never drives this board's LS
   pins (driving LS_A as on Nathan's board would fight the detect switch).
 - **SD mode: card 1 only, slot 2 empty.** Both cards share CMD / CLK / DAT0 and SD mode has no
@@ -93,8 +104,9 @@ its EEPROM that we know of; its demo is Rust (`demo-firmware/`), SPI3 at both ca
    untimed and compares every chunk ("data OK" or "BAD CHUNKS n"), and power-cycles the card
    between modes (a card in SPI mode stays there until powered off). `ONLY = (0,)` runs one mode
    of the pass. It also prints the detect pins' levels (which level means "card in" isn't
-   checked yet: note it). Nixon board: run `PASS = "spi"`, take the card out and back in (or
-   power the badge off), then `PASS = "sd"`.
+   checked yet: note it). Nixon board: it power-cycles the whole port between modes; or run
+   `PASS = "spi"`, take the card out and back in (or
+   power the badge off), then `PASS = "sd"` - only if `PORT_POWER = False`.
 4. Fill in the table below. If a mode can't start, record the error, fix the arguments from
    step 1 and run that mode alone.
 5. Optional: repeat with a second card (cards differ a lot in SPI mode) and with a card
