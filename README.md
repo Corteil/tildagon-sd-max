@@ -19,3 +19,12 @@ Status: not yet run on a badge.
 ## Licence
 
 MIT, see `LICENSE`.
+
+## SD Mirror Test app (`badge_app/sd_mirror_test/`)
+
+A badge app for trying the SD card in SD mode alongside the HDMI mirror by hand: choose an
+action with up/down and OK (mirror reset+attach / attach / detach, SD 1-bit 40 or 20 MHz start /
+stop, read or write loop / off), and press LEFT when the HDMI picture is lost, RIGHT when it is
+fine. Every action and mark goes to `/sd_mirror_test.log` on the badge with the state at that
+moment. Install by copying the folder to `/apps/sd_mirror_test/`. Nathan Dumont's board only;
+restart the badge afterwards to get its own SD driver back.

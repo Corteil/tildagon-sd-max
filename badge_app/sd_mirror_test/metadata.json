@@ -1,0 +1,7 @@
+{
+    "name": "SD Mirror Test",
+    "category": "Apps",
+    "author": "Corteil",
+    "description": "Test the SD hexpansion in SD mode alongside the HDMI mirror: step through states, mark when the picture drops.",
+    "version": "1"
+}
