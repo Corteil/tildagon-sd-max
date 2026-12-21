@@ -11,4 +11,6 @@ The plan is `PLAN.md`: follow its steps and fill in its results table.
   firmware imports fail with `can't import name eventbus`.
 - The SD hexpansion's own driver is Nathan Dumont's (`hairymnstr/sdhexpansion`), not ours:
   suggest changes to Brian; open nothing there without him.
+- `sd_speed.py`'s `BOARD` must match the hexpansion plugged in: on Dan Nixon's board
+  `ls_pin[0]` is a card-detect line, not power, and must not be driven.
 - Say plainly what was measured on the badge and what was only read from source.

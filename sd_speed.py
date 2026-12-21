@@ -1,22 +1,76 @@
 # SD Hexpansion speed test for the Tildagon (MicroPython 1.28). See PLAN.md.
 # Run:  mpremote connect PORT resume run sd_speed.py
-# First: card in, "Remove" in the SD hexpansion's own app (it holds the SPI host).
+# First: set BOARD, PORT_NO and PASS below; card in; "Remove" in the hexpansion's
+# own app if it has one (it holds the SPI host while mounted).
 import system.scheduler  # noqa: F401  (the firmware's eventbus needs it first)
 import gc, os, sys, time, vfs
 from machine import SDCard
 from system.hexpansion.config import HexpansionConfig
 
-PORT_NO = 2                  # the hexpansion slot the SD hexpansion is in
+BOARD = "dumont"     # "dumont": Nathan Dumont's SD Hexpansion (hairymnstr/sdhexpansion)
+                     # "nixon":  Dan Nixon's dual uSD hexpansion (DanNixon/microsd-hexpansion)
+PORT_NO = 2          # the hexpansion slot it is in
+PASS = "all"         # "all", "spi" or "sd". "nixon" must run "spi" and "sd" separately,
+                     # taking the card out (or powering the badge off) in between.
 SIZE = 1024 * 1024           # bytes per test file
 CHUNKS = (512, 4096, 32768)  # write / read sizes to compare
 MNT = "/sdtest"
-ONLY = None                  # e.g. (0,) to run just the first mode
+ONLY = None                  # e.g. (0,) to run just the first mode of the pass
+
+# Both boards put the card's SPI lines on the same HS pins:
+# pin[0] CS (card 1) / DAT3, pin[1] MOSI / CMD, pin[2] SCK / CLK, pin[3] MISO / DAT0.
+#
+# The LS pins differ, and must not be mixed up:
+#   dumont: ls_pin[0] (LS_A) switches the card's power (a TPS2041B load switch);
+#           ls_pin[2] (LS_C) card detect.
+#   nixon:  no power switch. ls_pin[0] (LS_A) card 1 detect, ls_pin[3] (LS_D) card 2
+#           detect, ls_pin[4] (LS_E) card 2 CS. 47k pull-ups on every SPI line and
+#           both CS. This script never drives its LS pins: card 2's CS stays high on
+#           its pull-up, so card 2 is never selected and only slot 1 is tested.
+BOARDS = {
+    "dumont": {"power": 0, "detect": (2,)},
+    "nixon": {"power": None, "detect": (0, 3)},
+}
+
+if BOARD not in BOARDS:
+    raise SystemExit("BOARD must be one of %s" % ", ".join(BOARDS))
+if PASS not in ("all", "spi", "sd"):
+    raise SystemExit('PASS must be "all", "spi" or "sd"')
+B = BOARDS[BOARD]
+if B["power"] is None and PASS == "all":
+    # A card that has been in SPI mode stays there until its power goes, and this
+    # board can't switch it: SD mode would then fail and look like a wiring problem.
+    raise SystemExit('BOARD "%s" has no card power switch: run PASS = "spi", take the '
+                     'card out and back in (or power the badge off), then PASS = "sd".' % BOARD)
 
 cfg = HexpansionConfig(PORT_NO)
-cfg.ls_pin[0].init(cfg.ls_pin[0].OUT)
-cfg.ls_pin[0].on()           # card power on (load switch)
-time.sleep_ms(100)
-cs, mosi, sck, miso = cfg.pin[0], cfg.pin[1], cfg.pin[2], cfg.pin[3]   # HS_F, HS_G, HS_H, HS_I
+cs, mosi, sck, miso = cfg.pin[0], cfg.pin[1], cfg.pin[2], cfg.pin[3]
+
+
+def power(on):
+    if B["power"] is not None:
+        p = cfg.ls_pin[B["power"]]
+        p.init(p.OUT)
+        p.value(1 if on else 0)
+
+
+def power_cycle():
+    if B["power"] is not None:
+        power(False)
+        time.sleep_ms(200)
+        power(True)
+        time.sleep_ms(200)
+
+
+def show_detect():
+    # Read only (inputs); which level means "card in" is not checked yet: note both.
+    for i in B["detect"]:
+        p = cfg.ls_pin[i]
+        try:
+            p.init(p.IN)
+            print("  detect ls_pin[%d] = %d" % (i, p.value()))
+        except Exception as e:
+            print("  detect ls_pin[%d] unreadable: %r" % (i, e))
 
 
 def spi(freq):
@@ -24,8 +78,9 @@ def spi(freq):
 
 
 def sd1bit(freq):
-    # Same wires in SD mode: MOSI is CMD, MISO is DAT0, CS is DAT3 (the board's 10k
-    # holds it high). Needs the ESP32-S3 SDMMC host with any-GPIO pins.
+    # Same wires in SD mode: MOSI is CMD, MISO is DAT0, CS is DAT3, left as an input
+    # so the board's pull-up holds it high (low at start-up would mean SPI mode).
+    # Needs the ESP32-S3 SDMMC host with any-GPIO pins.
     cs.init(cs.IN)
     return SDCard(slot=1, width=1, sck=sck, cmd=mosi, data=(miso,), freq=freq)
 
@@ -36,6 +91,10 @@ MODES = (
     ("SD 1-bit 20 MHz", sd1bit, 20_000_000),
     ("SD 1-bit 40 MHz", sd1bit, 40_000_000),
 )
+if PASS == "spi":
+    MODES = MODES[:2]
+elif PASS == "sd":
+    MODES = MODES[2:]
 
 
 def kbs(n, us):
@@ -47,13 +106,6 @@ def pattern(c, seed):
     for i in range(c):
         b[i] = (i * 7 + seed) & 0xFF
     return b
-
-
-def power_cycle():
-    cfg.ls_pin[0].off()
-    time.sleep_ms(200)
-    cfg.ls_pin[0].on()
-    time.sleep_ms(200)
 
 
 def test(name, make, freq):
@@ -107,7 +159,10 @@ def test(name, make, freq):
         power_cycle()
 
 
-print("SD speed test, port", PORT_NO, "file", SIZE, "bytes")
+print("SD speed test: board", BOARD, "port", PORT_NO, "pass", PASS, "file", SIZE, "bytes")
+show_detect()
+power(True)
+time.sleep_ms(100)
 for i, m in enumerate(MODES):
     if ONLY is None or i in ONLY:
         test(*m)
