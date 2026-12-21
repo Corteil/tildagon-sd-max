@@ -12,3 +12,7 @@ Tildagon badge, in plain MicroPython (no custom firmware).
   mode and chunk size, checks the data, and power-cycles the card between modes.
 
 Status: not yet run on a badge.
+
+## Licence
+
+MIT, see `LICENSE`.
