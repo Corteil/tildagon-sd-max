@@ -289,3 +289,25 @@ Next ideas:
 - To get past the per-sector limit, buffers must be in internal RAM. MicroPython has no way to
   ask for that, so it needs a firmware change: e.g. `machine_sdcard.c` copying through a
   multi-sector internal DMA buffer (say 4-16 KB) instead of the IDF's one-sector fallback.
+
+## The modified driver (Corteil/sdhexpansion, branch `sd-mode`, 6a86169), 2026-12-21
+
+Brian's fork (Auto mount, Quiet start) plus a **Mode: SPI / SD 1-bit** menu item (setting
+`sdhexp_sdmode`, default SPI; SD 1-bit at 40 MHz; switching power-cycles and remounts) and
+support for two SD hexpansions (free SD/MMC slot each, second at `/sdcard_<port>`). Written to
+the EEPROM of Nathan's board in port 1 of the dev badge (original backed up in
+`~/Code/badge-backups/sdhexpansion-eeprom-port1-2026-12-21/`).
+
+`driver_test.py` drives the app's own menu handlers on the badge (SanDisk Ultra 16 GB,
+256 KB file, data checked):
+
+| Step | Mode | Write KB/s | Read KB/s | Data |
+|---|---|---|---|---|
+| Auto-mounted at boot | SPI | 283 | 778 | OK |
+| Mode switched (remounted itself, slot 1) | SD 1-bit | 340 | 1489 | OK |
+| Remove, then Mount | SD 1-bit | 391 | 1488 | OK |
+| Mode switched back | SPI | - | - | mounted |
+
+All menu actions worked, the setting was saved and back to SPI at the end. Two hexpansions at
+once: not tested (needs a second board).
+
