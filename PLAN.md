@@ -5,6 +5,30 @@ hexpansion).
 
 **Rule (CLAUDE.md):** copy, reset or REPL on the badge only after Brian says OK.
 
+## The goals (Brian, 2026-12-21)
+
+The sd-max changes are for two things:
+
+1. **Faster transfers to and from the SD card.**
+2. **The SPI bus left to the camera alone**, so the camera has a hardware SPI host to
+   itself and never shares it with the card.
+
+Where they stand (from runs 1-3 and the modified driver, below):
+
+- Faster: met by SD 1-bit 40 MHz. On the SanDisk card that is reads about 1530 vs 792 KB/s
+  (+93%) and writes about 320-390 vs 250 KB/s against the driver's default SPI 20 MHz, with
+  no data errors. On the old Kingston card it is +36% / +17%.
+- SPI bus: in SD mode the card is on the SDMMC host and holds no SPI host. Nothing else in the
+  badge firmware uses SDMMC (Step 1). The screen is on SPI3, so SPI2 is the one left free. Run
+  3 showed it really is free: the HDMI mirror took SPI2 while the card ran in SD mode.
+- For the camera to have SPI2 **to itself**:
+  - the SD driver must be in SD 1-bit mode. Brian's fork defaults to SPI, so the mode
+    must be set to SD 1-bit, or the default changed;
+  - the HDMI mirror must not be attached, because it also uses SPI2.
+- Not yet known: which camera this is, which SPI host its driver asks for (it must be SPI2
+  or a free one; SPI3 is the screen's), and the camera and the SD card running together on
+  the badge. Nothing with a camera has been tested.
+
 ## The question
 
 Can the SD Hexpansion by Nathan Dumont (`github.com/hairymnstr/sdhexpansion`, driver in its

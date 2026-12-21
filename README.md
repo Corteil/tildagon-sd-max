@@ -14,7 +14,8 @@ port between modes instead).
   `mpremote connect PORT resume run sd_speed.py`. It times writing and reading a 1 MB file per
   mode and chunk size, checks the data, and power-cycles the card between modes.
 
-Status: not yet run on a badge.
+Status: run on the badge (2026-12-21): SD 1-bit 40 MHz is the fastest mode and leaves SPI2 free
+(for the camera, or the HDMI mirror). Goals and results: `PLAN.md`.
 
 ## Licence
 
