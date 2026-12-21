@@ -266,6 +266,10 @@ tildagon-hdmi-manager does) and checked `display.is_mirror_active(2)` after ever
   running (reads the same as run 2, writes a little higher, within run-to-run spread).
 - **SPI mode can't share with the mirror**, as Step 1 predicted: both want SPI2, so whichever
   starts second gets `ESP_ERR_INVALID_STATE`. That is the clash seen on 2026-11-30.
+- **Repeat (run 4, same day, same setup):** the mirror was already on at the start (it
+  attached itself at boot, before the script ran); SPI modes again `ESP_ERR_INVALID_STATE`;
+  SD 1-bit 20 MHz write 278-310 / read 1078-1164 KB/s, SD 1-bit 40 MHz write 340-367 /
+  read 1459-1529 KB/s, all data OK, mirror ON after every row. Matches run 3.
 - What the HDMI picture did during the run (e.g. stutter) was not watched: only the mirror's
   active flag was checked.
 
